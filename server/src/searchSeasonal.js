@@ -15,7 +15,7 @@ var promiseThrottle = new PromiseThrottle({
 })
 
 function searchSeasonal(res = null) {
-  scrapSearch(res)
+  return scrapSearch(res)
 }
 
 async function scrapSearch(res) {

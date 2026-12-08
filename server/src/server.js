@@ -31,6 +31,10 @@ app.use(cors(corsOptions))
 
 sentry.init(app)
 
+function forwardErrors(handler) {
+  return (req, res, next) => handler(req, res, next).catch(next)
+}
+
 async function _preCrawl(malType, malId, req = null) {
   // check redis
   let redisResult = await redis.getSeries(malType, malId)
@@ -59,75 +63,86 @@ async function _preCrawlSearch(query) {
   return null
 }
 
-app.get('/api/crawl/:malType(anime|manga)/:malId([0-9]+)', async function (req, res) {
-  const client = sse.add(req, res)
-  const malType = req.params.malType
-  const malId = req.params.malId || 1
-  console.log('Received ' + malType + ' ' + malId)
+app.get(
+  '/api/crawl/:malType(anime|manga)/:malId([0-9]+)',
+  forwardErrors(async function (req, res) {
+    const client = sse.add(req, res)
+    const malType = req.params.malType
+    const malId = req.params.malId || 1
+    console.log('Received ' + malType + ' ' + malId)
 
-  const useCache = req.query.useCache !== 'false'
-  const forceRefresh = req.query.forceRefresh === 'true'
+    const useCache = req.query.useCache !== 'false'
+    const forceRefresh = req.query.forceRefresh === 'true'
 
-  if (useCache) {
-    let cachedResult = await _preCrawl(malType, malId, req)
-    if (cachedResult != null) {
-      sse.send(client, 'full-data', JSON.stringify(cachedResult))
-      sse.send(client, 'done', 'success')
-      sse.remove(client)
-      res.end()
+    if (useCache) {
+      let cachedResult = await _preCrawl(malType, malId, req)
+      if (cachedResult != null) {
+        sse.send(client, 'full-data', JSON.stringify(cachedResult))
+        sse.send(client, 'done', 'success')
+        sse.remove(client)
+        res.end()
 
-      const preTransform = await crawl(malType, malId, { forceRefresh })
-      await redis.setSeries(malType, malId, transformAnimes(preTransform))
+        const preTransform = await crawl(malType, malId, { forceRefresh })
+        await redis.setSeries(malType, malId, transformAnimes(preTransform))
+      } else {
+        const preTransform = await crawl(malType, malId, { res, client, forceRefresh })
+        await redis.setSeries(malType, malId, transformAnimes(preTransform))
+      }
+      console.log(`Updated cache for ${malTypeAndIdToRelLink(malType, malId)}`)
     } else {
-      const preTransform = await crawl(malType, malId, { res, client, forceRefresh })
-      await redis.setSeries(malType, malId, transformAnimes(preTransform))
+      await crawl(malType, malId, { res, client, useCache: false, forceRefresh })
     }
-    console.log(`Updated cache for ${malTypeAndIdToRelLink(malType, malId)}`)
-  } else {
-    await crawl(malType, malId, { res, client, useCache: false, forceRefresh })
-  }
-})
+  }),
+)
 
-app.get('/api/mal-page-seo/:malType(anime|manga)/:malId([0-9]+)', async function (req, res) {
-  const { malType, malId } = req.params
-  const relLink = malTypeAndIdToRelLink(malType, malId)
-  const seoData = await getSeoData(relLink)
+app.get(
+  '/api/mal-page-seo/:malType(anime|manga)/:malId([0-9]+)',
+  forwardErrors(async function (req, res) {
+    const { malType, malId } = req.params
+    const relLink = malTypeAndIdToRelLink(malType, malId)
+    const seoData = await getSeoData(relLink)
 
-  res.end(JSON.stringify({ data: seoData }))
-})
+    res.end(JSON.stringify({ data: seoData }))
+  }),
+)
 
-app.get('/api/search/:searchStr', async function (req, res) {
-  const searchStr = req.params.searchStr
-  let count = Math.max(5, req.query.count)
+app.get(
+  '/api/search/:searchStr',
+  forwardErrors(async function (req, res) {
+    const searchStr = req.params.searchStr
+    let count = Math.max(5, req.query.count)
 
-  let redisResult = await _preCrawlSearch(searchStr)
-  if (redisResult !== null) {
-    res.end(JSON.stringify({ error: false, data: redisResult.slice(0, count) }))
+    let redisResult = await _preCrawlSearch(searchStr)
+    if (redisResult !== null) {
+      res.end(JSON.stringify({ error: false, data: redisResult.slice(0, count) }))
 
-    // update redis result if result is older than 1 week
-    const lastUpdated = await redis.searchLastUpdated(searchStr)
-    if (lastUpdated == null || lastUpdated + 60 * 60 * 24 * 7 < Math.floor(Date.now() / 1000)) {
-      searchAnime(searchStr, count)
+      const lastUpdated = await redis.searchLastUpdated(searchStr)
+      if (lastUpdated == null || lastUpdated + 60 * 60 * 24 * 7 < Math.floor(Date.now() / 1000)) {
+        await searchAnime(searchStr, count)
+      }
+    } else {
+      try {
+        const crawlResult = await searchAnime(searchStr, count)
+        res.end(JSON.stringify({ error: false, data: crawlResult }))
+      } catch (e) {
+        console.log(e)
+        res.end(JSON.stringify({ error: true, why: e }))
+      }
     }
-  } else {
-    try {
-      const crawlResult = await searchAnime(searchStr, count)
-      res.end(JSON.stringify({ error: false, data: crawlResult }))
-    } catch (e) {
-      console.log(e)
-      res.end(JSON.stringify({ error: true, why: e }))
-    }
-  }
-})
+  }),
+)
 
-app.get('/api/searchSeasonal', async function (req, res) {
-  let redisResult = await _preCrawlSearch(searchSeasonal.SEASONAL_KEY)
-  if (redisResult !== null) {
-    res.end(JSON.stringify({ data: redisResult }))
-  } else {
-    searchSeasonal.searchSeasonal(res)
-  }
-})
+app.get(
+  '/api/searchSeasonal',
+  forwardErrors(async function (req, res) {
+    let redisResult = await _preCrawlSearch(searchSeasonal.SEASONAL_KEY)
+    if (redisResult !== null) {
+      res.end(JSON.stringify({ data: redisResult }))
+    } else {
+      await searchSeasonal.searchSeasonal(res)
+    }
+  }),
+)
 
 app.get('/health-check', async function (req, res) {
   res.send(new Date())
