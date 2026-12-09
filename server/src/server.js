@@ -24,7 +24,7 @@ app.set('port', process.env.PORT || 3001)
 const corsOptions =
   process.env.APP_ENV === 'prod'
     ? {
-        origin: 'https://relatedanime.com',
+        origin: ['https://relatedanime.com', 'https://relatedanime.relatedanime.workers.dev'],
       }
     : {}
 app.use(cors(corsOptions))

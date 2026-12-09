@@ -14,15 +14,33 @@ const promiseThrottle = new PromiseThrottle({
 const defaultOptions = {
   useCache: true,
 }
+
+const notFoundError = (relLink) =>
+  Object.assign(new Error(`${relLink} not found on MAL`), { statusCode: 404 })
+
+async function scrapeMalPage(relLink) {
+  if (await redis.isMalNotFound(relLink)) {
+    throw notFoundError(relLink)
+  }
+
+  const url = new URL(relLink, getUrl()).href
+  try {
+    const fullBody = await promiseThrottle.add(request.bind(this, url))
+    return cheerioModule.load(fullBody)('#contentWrapper').html()
+  } catch (e) {
+    if (e.statusCode === 404) {
+      await redis.setMalNotFound(relLink)
+    }
+    throw e
+  }
+}
+
 async function getMalPage(relLink, options) {
   const { useCache } = { ...defaultOptions, ...options }
 
   let body
   if (!useCache) {
-    const url = new URL(relLink, getUrl()).href
-    const fullBody = await promiseThrottle.add(request.bind(this, url))
-    const $ = cheerioModule.load(fullBody)
-    body = $('#contentWrapper').html()
+    body = await scrapeMalPage(relLink)
   } else {
     // Try to load from Redis, then DynamoDB, then scrape
     const redisCacheResponse = await redis.getMalCachePath(relLink)
@@ -39,10 +57,7 @@ async function getMalPage(relLink, options) {
         // Add to Redis cache
         await redis.setMalCachePath(relLink, ddbCacheResponse.Item.page.S)
       } else {
-        const url = new URL(relLink, getUrl()).href
-        const fullBody = await promiseThrottle.add(request.bind(this, url))
-        const $ = cheerioModule.load(fullBody)
-        body = $('#contentWrapper').html()
+        body = await scrapeMalPage(relLink)
 
         // put in data stores
         const compressedBody = await compressHtml(body)

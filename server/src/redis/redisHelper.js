@@ -231,6 +231,27 @@ const getMalCachePath = async (path) => {
   }
 }
 
+const MAL_NOT_FOUND_SECONDS = 60 * 60 * 24
+
+const malNotFoundKey = (path) => `not-found:${path}`
+
+const setMalNotFound = async (path) => {
+  try {
+    await getMalCacheClient().set(malNotFoundKey(path), '1', 'EX', MAL_NOT_FOUND_SECONDS)
+  } catch (e) {
+    console.error('MAL cache redis error:', e)
+  }
+}
+
+const isMalNotFound = async (path) => {
+  try {
+    return (await getMalCacheClient().exists(malNotFoundKey(path))) === 1
+  } catch (e) {
+    console.error('MAL cache redis error:', e)
+    return false
+  }
+}
+
 // initialize clients
 getPageDataClient()
 getSearchClient()
@@ -249,5 +270,7 @@ module.exports = {
   searchLastUpdated,
   setMalCachePath,
   getMalCachePath,
+  setMalNotFound,
+  isMalNotFound,
   acquireLock,
 }
