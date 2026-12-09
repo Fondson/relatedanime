@@ -119,6 +119,9 @@ const getStaticProps: GetStaticProps<ResourcePageProps> = async ({ params }) => 
     }
   } catch (e) {
     console.error(e)
+    if ((e as { response?: Response }).response?.status === 404) {
+      return { notFound: true, revalidate: 60 * 60 }
+    }
     return {
       redirect: {
         destination: '/error',

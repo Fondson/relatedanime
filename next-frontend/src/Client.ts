@@ -60,6 +60,9 @@ async function fetchWithRetriesWithoutCb(url: string, retries = 0): Promise<unkn
     return obj
   } catch (e) {
     console.log(e)
+    if ((e as RepsponseError).response?.status === 404) {
+      throw e
+    }
     // retry up to 2 times (3 tries total)
     if (retries < 3) {
       console.log('Retry count: ' + retries)
@@ -81,7 +84,7 @@ function processResponse(response: Response) {
   const error = new Error(`HTTP Error ${response.statusText}`) as RepsponseError
   error.status = response.statusText
   error.response = response
-  console.log(error) // eslint-disable-line no-console
+  console.log(error)
   throw error
 }
 

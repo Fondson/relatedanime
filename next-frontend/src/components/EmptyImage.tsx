@@ -7,9 +7,9 @@ type EmptyImageProps = React.HTMLAttributes<HTMLDivElement> & {
 
 const EmptyImage = ({ imageWidth = 'w-1/2', className, ...rest }: EmptyImageProps) => {
   return (
-    <div className={`w-full h-full border border-gray-400 ${className}`} {...rest}>
-      <div className={`${imageWidth ?? ''} relative h-full mx-auto transition-all`}>
-        <Image src={ImageIcon} layout="fill" alt="" />
+    <div className={`h-full w-full border border-gray-400 ${className}`} {...rest}>
+      <div className={`${imageWidth ?? ''} relative mx-auto h-full transition-all`}>
+        <Image src={ImageIcon} fill alt="" />
       </div>
     </div>
   )

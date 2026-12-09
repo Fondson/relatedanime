@@ -16,6 +16,6 @@
     "incremental": true,
     "baseUrl": "src"
   },
-  "include": ["next-env.d.ts", "src"],
+  "include": ["next-env.d.ts", "src", ".cloudflare/types"],
   "exclude": ["node_modules"]
 }

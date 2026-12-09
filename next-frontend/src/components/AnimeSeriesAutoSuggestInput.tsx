@@ -95,7 +95,7 @@ const AnimeSeriesAutoSuggestInput = ({ className }: AnimeSeriesAutoSuggestInputP
                     src={thumbnail as string}
                     unoptimized
                     alt={name}
-                    layout="fill"
+                    fill
                   />
                 )}
               </div>
@@ -139,10 +139,12 @@ const AnimeSeriesAutoSuggestInput = ({ className }: AnimeSeriesAutoSuggestInputP
 
       <div className="flex items-center py-1">
         <div className="ml-auto">
-          <Link href="https://forms.gle/xEJS6iq6epgyYxdM8">
-            <a className="web-link text-sm" target="_blank">
-              Feedback
-            </a>
+          <Link
+            href="https://forms.gle/xEJS6iq6epgyYxdM8"
+            className="web-link text-sm"
+            target="_blank"
+          >
+            Feedback
           </Link>
         </div>
       </div>
