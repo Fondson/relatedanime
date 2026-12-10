@@ -11,7 +11,7 @@ function crawl(
   id: string | number,
   updateListener: (e: EventSourceEvent) => void,
   eventListener: (e: EventSourceEvent) => void,
-  errorListener: (e: EventSourceEvent) => void,
+  errorListener: () => void,
 ) {
   if (id === 0) id = 1
 
@@ -25,7 +25,10 @@ function crawl(
   const es = new EventSource(esUrl)
   es.addEventListener('update', updateListener)
   es.addEventListener('full-data', eventListener)
-  es.addEventListener('error', errorListener)
+  es.addEventListener('error', () => {
+    es.close()
+    errorListener()
+  })
   es.addEventListener('done', () => es.close())
 }
 
