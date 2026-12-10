@@ -8,6 +8,7 @@ const { malTypeAndIdToRelLink } = require('./relLinkHelper')
 const crawlAndCacheMalPage = require('./crawlAndCacheMalPage')
 const getMalPage = require('./getMalPage')
 const isEmpty = require('lodash/isEmpty')
+const { retryWhenMalRefuses, isMalRefusal } = require('./retryWhenMalRefuses')
 
 const TEXT_NODE = 3
 /*
@@ -25,16 +26,17 @@ const defaultCrawlOptions = {
   client: undefined,
   forceRefresh: false,
   useCache: true,
+  signal: undefined,
 }
 // dfs crawl
 async function crawl(malType, malId, options) {
-  const { res, client, forceRefresh, useCache } = { ...defaultCrawlOptions, ...options }
+  const { res, client, forceRefresh, useCache, signal } = { ...defaultCrawlOptions, ...options }
 
   let pagesVisited = new Set()
   let pagesToVisit = [{ relLink: malTypeAndIdToRelLink(malType, malId) }]
   let allRelated = [] // array of all related animes
 
-  while (pagesToVisit.length) {
+  while (pagesToVisit.length && !signal?.aborted) {
     const { relLink: nextPage, skipRelated = false } = pagesToVisit.pop()
     // New page we haven't visited
     if (!pagesVisited.has(nextPage)) {
@@ -51,6 +53,8 @@ async function crawl(malType, malId, options) {
       )
     }
   }
+
+  if (signal?.aborted) return allRelated
 
   let preTransform = allRelated
   allRelated = transformAnimes(sortAnimesByDate(allRelated))
@@ -77,9 +81,9 @@ async function visitPage(
 ) {
   const url = new URL(relLink, crawlUrl.getUrl()).href
   try {
-    const body = forceRefresh
-      ? await crawlAndCacheMalPage(relLink)
-      : await getMalPage(relLink, { useCache })
+    const body = await retryWhenMalRefuses(() =>
+      forceRefresh ? crawlAndCacheMalPage(relLink) : getMalPage(relLink, { useCache }),
+    )
 
     // Parse the document body
     let $ = cheerio.load(body)
@@ -172,18 +176,8 @@ async function visitPage(
     allRelated.push(newEntry)
   } catch (e) {
     console.log(e)
-    if (e.statusCode == 429 || e.statusCode == 403) {
-      // try again
-      await visitPage(
-        relLink,
-        client,
-        pagesVisited,
-        pagesToVisit,
-        allRelated,
-        forceRefresh,
-        useCache,
-        skipRelated,
-      )
+    if (isMalRefusal(e)) {
+      throw e
     } else if (!forceRefresh) {
       // try again with forceRefresh in case we cached a bad page
       await visitPage(

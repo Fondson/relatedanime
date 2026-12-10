@@ -4,6 +4,7 @@ var PromiseThrottle = require('promise-throttle')
 var redis = require('./redis/redisHelper')
 var crawlUrl = require('./crawlUrl')
 const crawl = require('./crawl')
+const { retryWhenMalRefuses } = require('./retryWhenMalRefuses')
 
 const SEASONAL_KEY = '$seasonal$'
 // default every day
@@ -20,8 +21,8 @@ function searchSeasonal(res = null) {
 
 async function scrapSearch(res) {
   try {
-    const body = await promiseThrottle.add(
-      request.bind(this, new URL('/anime/season', crawlUrl.getUrl()).href),
+    const body = await retryWhenMalRefuses(() =>
+      promiseThrottle.add(request.bind(this, new URL('/anime/season', crawlUrl.getUrl()).href)),
     )
     let $ = cheerio.load(body)
 
@@ -65,7 +66,7 @@ async function scrapSearch(res) {
         JSON.stringify(ret) !== JSON.stringify(await redis.searchGet(SEASONAL_KEY))
       ) {
         ret.forEach(({ malType, id }) => {
-          crawl(malType, id, { forceRefresh: true })
+          crawl(malType, id, { forceRefresh: true }).catch((e) => console.log(e))
         })
       }
 
@@ -76,14 +77,7 @@ async function scrapSearch(res) {
     }
   } catch (e) {
     console.log(e)
-    if (e.statusCode == 429) {
-      // too many requests error
-      // try again
-      scrapSearch(searchStr, null, count)
-    } else {
-      // unhandled error
-      res.end(JSON.stringify({ error: true, why: e }))
-    }
+    if (res) throw e
   }
 }
 

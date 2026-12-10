@@ -18,6 +18,9 @@ const sentry = require('./sentry')
 // refreshCron.start()
 refreshMalCacheCron.start()
 var app = express()
+const SERIES_REFRESH_QUEUE_LIMIT = 10
+const queuedSeriesRefreshes = new Set()
+let lastSeriesRefresh = Promise.resolve()
 
 app.set('port', process.env.PORT || 3001)
 
@@ -33,6 +36,33 @@ sentry.init(app)
 
 function forwardErrors(handler) {
   return (req, res, next) => handler(req, res, next).catch(next)
+}
+
+function abortWhenClientLeaves(res) {
+  const controller = new AbortController()
+  res.on('close', () => {
+    if (!res.writableEnded) controller.abort()
+  })
+  return controller.signal
+}
+
+function queueSeriesRefresh(malType, malId, forceRefresh) {
+  const relLink = malTypeAndIdToRelLink(malType, malId)
+  if (queuedSeriesRefreshes.has(relLink)) return
+  if (queuedSeriesRefreshes.size >= SERIES_REFRESH_QUEUE_LIMIT) return
+
+  queuedSeriesRefreshes.add(relLink)
+  const refresh = lastSeriesRefresh.then(async () => {
+    try {
+      const preTransform = await crawl(malType, malId, { forceRefresh })
+      await redis.setSeries(malType, malId, transformAnimes(preTransform))
+      console.log(`Updated cache for ${relLink}`)
+    } finally {
+      queuedSeriesRefreshes.delete(relLink)
+    }
+  })
+  lastSeriesRefresh = refresh.catch(() => {})
+  return refresh
 }
 
 async function _preCrawl(malType, malId, req = null) {
@@ -67,6 +97,7 @@ app.get(
   '/api/crawl/:malType(anime|manga)/:malId([0-9]+)',
   forwardErrors(async function (req, res) {
     const client = sse.add(req, res)
+    const signal = abortWhenClientLeaves(res)
     const malType = req.params.malType
     const malId = req.params.malId || 1
     console.log('Received ' + malType + ' ' + malId)
@@ -82,15 +113,15 @@ app.get(
         sse.remove(client)
         res.end()
 
-        const preTransform = await crawl(malType, malId, { forceRefresh })
-        await redis.setSeries(malType, malId, transformAnimes(preTransform))
+        await queueSeriesRefresh(malType, malId, forceRefresh)
       } else {
-        const preTransform = await crawl(malType, malId, { res, client, forceRefresh })
+        const preTransform = await crawl(malType, malId, { res, client, forceRefresh, signal })
+        if (signal.aborted) return
         await redis.setSeries(malType, malId, transformAnimes(preTransform))
+        console.log(`Updated cache for ${malTypeAndIdToRelLink(malType, malId)}`)
       }
-      console.log(`Updated cache for ${malTypeAndIdToRelLink(malType, malId)}`)
     } else {
-      await crawl(malType, malId, { res, client, useCache: false, forceRefresh })
+      await crawl(malType, malId, { res, client, useCache: false, forceRefresh, signal })
     }
   }),
 )
@@ -98,9 +129,10 @@ app.get(
 app.get(
   '/api/mal-page-seo/:malType(anime|manga)/:malId([0-9]+)',
   forwardErrors(async function (req, res) {
+    const signal = abortWhenClientLeaves(res)
     const { malType, malId } = req.params
     const relLink = malTypeAndIdToRelLink(malType, malId)
-    const seoData = await getSeoData(relLink)
+    const seoData = await getSeoData(relLink, signal)
 
     res.end(JSON.stringify({ data: seoData }))
   }),

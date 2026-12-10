@@ -1,8 +1,10 @@
 const cheerioModule = require('cheerio')
 const getMalPage = require('./getMalPage')
 
-const getSeoData = async (relLink) => {
+const getSeoData = async (relLink, signal) => {
   const body = await getMalPage(relLink)
+  if (signal.aborted) return null
+
   const $ = cheerioModule.load(body)
 
   const title =
